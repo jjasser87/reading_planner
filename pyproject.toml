@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reading-planner"
+version = "0.1.0"
+description = "Terminal testing interface for the Reading app scheduling flows"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+reading-planner = "reading_planner.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["reading_planner*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
