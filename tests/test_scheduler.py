@@ -145,7 +145,7 @@ def test_partial_stops_mid_session():
 
 
 def test_session_stops_at_section_boundary():
-    """Short chapters that would pack across a Book boundary must not."""
+    """Once a session already has 10+ min, do not pack across a Book boundary."""
     book = Book(
         title="Parts",
         chapters=[
@@ -156,8 +156,7 @@ def test_session_stops_at_section_boundary():
         ],
     )
     sessions, _ = build_sessions(book)
-    # Without sections, all four shorts would pack into two sessions of 3+1
-    # (counter cap). With sections: stop after Book One (2 shorts), then Book Two.
+    # Book One totals 10 → hard stop; Book Two packs the rest.
     assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
         [1, 2],
         [3, 4],
@@ -166,7 +165,7 @@ def test_session_stops_at_section_boundary():
 
 
 def test_section_boundary_blocks_long_chapter_fold_in():
-    """Under-10 shorts must not fold 30 min of a long chapter in the next Book."""
+    """A 10+ min session at a Book end must not fold 30 min of the next Book."""
     book = Book(
         title="Boundary long",
         chapters=[
@@ -182,6 +181,44 @@ def test_section_boundary_blocks_long_chapter_fold_in():
     assert sessions[1].segments[0].chapter_number == 3
     assert sessions[1].segments[0].minutes == 30
     assert sessions[1].flag_after is ChapterFlag.CONTINUE
+
+
+def test_short_section_soft_crosses_into_next():
+    """A short one-chapter section (<10 min) packs into the next Book."""
+    book = Book(
+        title="Short part",
+        chapters=[
+            Chapter(1, "Only", 9, section_id="section-1", section_title="Book One"),
+            Chapter(2, "Next", 12, section_id="section-2", section_title="Book Two"),
+            Chapter(3, "After", 12, section_id="section-2", section_title="Book Two"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    # 9 < 10 → soft-cross; then Ch 2 is 12 ≥ 10 → stop. Ch 3 alone next.
+    assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
+        [1, 2],
+        [3],
+    ]
+    assert sessions[0].minutes == 21
+
+
+def test_section_end_crumb_soft_crosses():
+    """Leftover under-10 crumb at a Book end packs with the next Book start."""
+    book = Book(
+        title="Crumb",
+        chapters=[
+            Chapter(1, "Longish", 12, section_id="section-1", section_title="Book One"),
+            Chapter(2, "Crumb", 2, section_id="section-1", section_title="Book One"),
+            Chapter(3, "Next", 15, section_id="section-2", section_title="Book Two"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    # Ch 1 alone (12 ≥ 10). Ch 2 (2) soft-crosses into Ch 3 (15) → stop after 15.
+    assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
+        [1],
+        [2, 3],
+    ]
+    assert sessions[1].minutes == 17
 
 
 def test_flat_book_unchanged_without_sections():
