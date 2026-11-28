@@ -142,3 +142,50 @@ def test_partial_stops_mid_session():
     assert after.chapter_index == 0
     assert after.minutes_into_chapter == 20
     assert after.flag is ChapterFlag.CONTINUE
+
+
+def test_session_stops_at_section_boundary():
+    """Short chapters that would pack across a Book boundary must not."""
+    book = Book(
+        title="Parts",
+        chapters=[
+            Chapter(1, "One", 5, section_id="section-1", section_title="Book One"),
+            Chapter(2, "Two", 5, section_id="section-1", section_title="Book One"),
+            Chapter(3, "Three", 5, section_id="section-2", section_title="Book Two"),
+            Chapter(4, "Four", 5, section_id="section-2", section_title="Book Two"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    # Without sections, all four shorts would pack into two sessions of 3+1
+    # (counter cap). With sections: stop after Book One (2 shorts), then Book Two.
+    assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
+        [1, 2],
+        [3, 4],
+    ]
+    assert all(s.flag_after is ChapterFlag.NEW for s in sessions)
+
+
+def test_section_boundary_blocks_long_chapter_fold_in():
+    """Under-10 shorts must not fold 30 min of a long chapter in the next Book."""
+    book = Book(
+        title="Boundary long",
+        chapters=[
+            Chapter(1, "a", 5, section_id="section-1", section_title="Book One"),
+            Chapter(2, "b", 5, section_id="section-1", section_title="Book One"),
+            Chapter(3, "c", 70, section_id="section-2", section_title="Book Two"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    assert [seg.chapter_number for seg in sessions[0].segments] == [1, 2]
+    assert sessions[0].flag_after is ChapterFlag.NEW
+    # Next session starts Book Two's long chapter alone
+    assert sessions[1].segments[0].chapter_number == 3
+    assert sessions[1].segments[0].minutes == 30
+    assert sessions[1].flag_after is ChapterFlag.CONTINUE
+
+
+def test_flat_book_unchanged_without_sections():
+    """No section_id → original packing (worked example still holds)."""
+    assert not FELLOWSHIP_EXAMPLE.has_sections
+    sessions, _ = build_sessions(FELLOWSHIP_EXAMPLE)
+    assert [round(s.minutes) for s in sessions] == [45, 44, 40, 20]

@@ -3,6 +3,10 @@
 EPUB is a ZIP of XHTML. We walk the TOC (nav/NCX) when present, otherwise the
 spine, count words in each content document, and convert with the reader's pace.
 
+Nested TOC entries (NCX navPoints with children, or nested EPUB3 nav lists)
+become sections: parent labels (e.g. \"Book One\") set section_id/title on child
+chapters; the parent document itself is skipped as a chapter.
+
 Encrypted/DRM titles are rejected with a clear error — Kindle DRM files cannot
 be read this way.
 """
@@ -12,7 +16,7 @@ from __future__ import annotations
 import posixpath
 import re
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -43,6 +47,21 @@ class EpubChapterRaw:
     title: str
     href: str
     words: int
+    section_id: str | None = None
+    section_title: str = ""
+
+
+@dataclass
+class TocEntry:
+    """One TOC leaf (chapter) or section parent with nested children."""
+
+    title: str
+    href: str
+    children: list["TocEntry"] = field(default_factory=list)
+
+    @property
+    def is_section(self) -> bool:
+        return bool(self.children)
 
 
 class EpubImportError(ValueError):
@@ -99,6 +118,8 @@ def book_from_epub(
             number=i,
             title=ch.title or f"Chapter {i}",
             minutes=round(ch.words / words_per_minute, 1),
+            section_id=ch.section_id,
+            section_title=ch.section_title,
         )
         for i, ch in enumerate(raw_chapters, start=1)
     ]
@@ -224,8 +245,8 @@ def _toc_entries(
     zf: zipfile.ZipFile,
     manifest: dict[str, dict[str, str]],
     opf_root: ET.Element,
-) -> list[tuple[str, str]]:
-    """Return ordered (title, zip-path) from nav or NCX."""
+) -> list[TocEntry]:
+    """Return ordered TOC tree from nav or NCX (preserves nesting)."""
     nav_href = None
     ncx_href = None
     for item in manifest.values():
@@ -254,8 +275,8 @@ def _toc_entries(
     return []
 
 
-def _parse_nav(data: bytes, base: str) -> list[tuple[str, str]]:
-    """EPUB3 navigation document: first <nav> ol/li/a list."""
+def _parse_nav(data: bytes, base: str) -> list[TocEntry]:
+    """EPUB3 navigation document: preserve nested <ol>/<li> as sections."""
     text = data.decode("utf-8", errors="replace")
     # Prefer toc nav
     nav_match = re.search(
@@ -266,24 +287,78 @@ def _parse_nav(data: bytes, base: str) -> list[tuple[str, str]]:
     if not nav_match:
         nav_match = re.search(r"<nav[^>]*>(.*?)</nav>", text, flags=re.I | re.S)
     chunk = nav_match.group(1) if nav_match else text
-    entries: list[tuple[str, str]] = []
-    for m in re.finditer(r'<a\s+[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', chunk, re.I | re.S):
+    # Wrap so ElementTree has a single root; strip namespaces for simplicity.
+    wrapped = f"<root>{chunk}</root>"
+    wrapped = re.sub(r'\sxmlns(:\w+)?="[^"]*"', "", wrapped)
+    wrapped = re.sub(r"\sxmlns(:\w+)?='[^']*'", "", wrapped)
+    try:
+        root = ET.fromstring(wrapped)
+    except ET.ParseError:
+        # Fallback: flat list of links (no section hierarchy).
+        return _parse_nav_flat(chunk, base)
+
+    # Find the outermost ol (or walk all top-level li).
+    top_ol = None
+    for el in root.iter():
+        if _local(el.tag).lower() == "ol":
+            top_ol = el
+            break
+    if top_ol is None:
+        return _parse_nav_flat(chunk, base)
+    return _nav_lis_to_entries(top_ol, base)
+
+
+def _parse_nav_flat(chunk: str, base: str) -> list[TocEntry]:
+    entries: list[TocEntry] = []
+    for m in re.finditer(
+        r'<a\s+[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', chunk, re.I | re.S
+    ):
         href, label_html = m.group(1), m.group(2)
         title = _strip_tags(label_html).strip() or "Chapter"
         file_href = href.split("#", 1)[0]
         if not file_href:
             continue
-        entries.append((title, _join(base, file_href)))
+        entries.append(TocEntry(title=title, href=_join(base, file_href)))
     return entries
 
 
-def _parse_ncx(data: bytes, base: str) -> list[tuple[str, str]]:
-    root = _parse_xml(data)
-    entries: list[tuple[str, str]] = []
+def _nav_lis_to_entries(ol: ET.Element, base: str) -> list[TocEntry]:
+    entries: list[TocEntry] = []
+    for li in ol:
+        if _local(li.tag).lower() != "li":
+            continue
+        title = ""
+        href = ""
+        child_ol = None
+        for child in li:
+            name = _local(child.tag).lower()
+            if name == "a":
+                href_raw = child.attrib.get("href", "")
+                title = "".join(child.itertext()).strip() or "Chapter"
+                file_href = href_raw.split("#", 1)[0]
+                if file_href:
+                    href = _join(base, file_href)
+            elif name == "ol":
+                child_ol = child
+            elif name == "span" and not title:
+                title = "".join(child.itertext()).strip()
+        children = _nav_lis_to_entries(child_ol, base) if child_ol is not None else []
+        if not href and not children:
+            continue
+        entries.append(
+            TocEntry(title=title or "Chapter", href=href or "", children=children)
+        )
+    return entries
 
-    def walk(nav_point: ET.Element) -> None:
+
+def _parse_ncx(data: bytes, base: str) -> list[TocEntry]:
+    """EPUB2 NCX: nested navPoints become sections with chapter children."""
+    root = _parse_xml(data)
+
+    def walk(nav_point: ET.Element) -> TocEntry:
         label = ""
         src = ""
+        children: list[TocEntry] = []
         for child in nav_point:
             name = _local(child.tag)
             if name == "navLabel":
@@ -292,19 +367,18 @@ def _parse_ncx(data: bytes, base: str) -> list[tuple[str, str]]:
                         label = text_el.text.strip()
             elif name == "content":
                 src = child.attrib.get("src", "")
-        if src:
-            file_href = src.split("#", 1)[0]
-            if file_href:
-                entries.append((label or "Chapter", _join(base, file_href)))
-        for child in nav_point:
-            if _local(child.tag) == "navPoint":
-                walk(child)
+            elif name == "navPoint":
+                children.append(walk(child))
+        file_href = src.split("#", 1)[0] if src else ""
+        href = _join(base, file_href) if file_href else ""
+        return TocEntry(title=label or "Chapter", href=href, children=children)
 
+    entries: list[TocEntry] = []
     for el in root.iter():
         if _local(el.tag) == "navMap":
             for child in el:
                 if _local(child.tag) == "navPoint":
-                    walk(child)
+                    entries.append(walk(child))
             break
     return entries
 
@@ -314,22 +388,62 @@ def _parse_ncx(data: bytes, base: str) -> list[tuple[str, str]]:
 
 def _chapters_from_toc(
     zf: zipfile.ZipFile,
-    toc_entries: list[tuple[str, str]],
+    toc_entries: list[TocEntry],
     min_words: int,
     include_short: bool,
 ) -> list[EpubChapterRaw]:
+    """Flatten TOC leaves into chapters, preserving section_id from parents.
+
+    Parent navPoints/items that have children are treated as section
+    boundaries (e.g. \"Book One\"), not as chapters themselves — their own
+    href is skipped even if it has enough words (usually a part title page).
+    """
     chapters: list[EpubChapterRaw] = []
     seen: set[str] = set()
-    for title, href in toc_entries:
-        if href in seen:
-            continue
+    section_seq = 0
+
+    def add_leaf(
+        title: str,
+        href: str,
+        section_id: str | None,
+        section_title: str,
+    ) -> None:
+        if not href or href in seen:
+            return
         seen.add(href)
         if _should_skip(title, href):
-            continue
+            return
         words = _word_count_in_zip(zf, href)
         if words < min_words and not include_short:
-            continue
-        chapters.append(EpubChapterRaw(title=title, href=href, words=words))
+            return
+        chapters.append(
+            EpubChapterRaw(
+                title=title,
+                href=href,
+                words=words,
+                section_id=section_id,
+                section_title=section_title,
+            )
+        )
+
+    def walk(
+        entry: TocEntry,
+        section_id: str | None,
+        section_title: str,
+    ) -> None:
+        nonlocal section_seq
+        if entry.is_section:
+            section_seq += 1
+            sid = f"section-{section_seq}"
+            stitle = entry.title
+            # Do not add the parent href as a chapter; children carry the section.
+            for child in entry.children:
+                walk(child, sid, stitle)
+            return
+        add_leaf(entry.title, entry.href, section_id, section_title)
+
+    for entry in toc_entries:
+        walk(entry, None, "")
     return chapters
 
 

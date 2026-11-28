@@ -6,7 +6,11 @@ import pytest
 
 from reading_planner.epub_import import EpubImportError, book_from_epub, words_to_minutes
 from reading_planner.scheduler import build_sessions
-from tests.epub_fixtures import write_drm_stub_epub, write_sample_epub
+from tests.epub_fixtures import (
+    write_drm_stub_epub,
+    write_sample_epub,
+    write_sectioned_ncx_epub,
+)
 
 
 def test_book_from_epub_counts_chapters(tmp_path: Path):
@@ -17,9 +21,26 @@ def test_book_from_epub_counts_chapters(tmp_path: Path):
     assert len(book.chapters) == 2
     assert book.chapters[0].title == "First Chapter"
     assert book.chapters[1].title == "Second Chapter"
+    # Flat nav → no sections
+    assert not book.has_sections
+    assert book.chapters[0].section_id is None
     # ~102 and ~52 words at 250 wpm → ~0.4 and ~0.2 min
     assert book.chapters[0].minutes == pytest.approx(0.4, abs=0.1)
     assert book.chapters[1].minutes == pytest.approx(0.2, abs=0.1)
+
+
+def test_ncx_preserves_section_grouping(tmp_path: Path):
+    epub = write_sectioned_ncx_epub(tmp_path / "sectioned.epub")
+    book = book_from_epub(epub, words_per_minute=250.0)
+    assert book.title == "Sectioned Test Book"
+    assert book.has_sections
+    assert len(book.chapters) == 4
+    assert [c.title for c in book.chapters] == ["One", "Two", "Three", "Four"]
+    assert book.chapters[0].section_id == book.chapters[1].section_id == "section-1"
+    assert book.chapters[0].section_title == "Book One: Genesis"
+    assert book.chapters[2].section_id == book.chapters[3].section_id == "section-2"
+    assert book.chapters[2].section_title == "Book Two: Exodus"
+    assert book.chapters[0].section_id != book.chapters[2].section_id
 
 
 def test_book_from_epub_respects_pace(tmp_path: Path):

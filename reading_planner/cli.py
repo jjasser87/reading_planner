@@ -119,7 +119,12 @@ def run_epub(path: str, as_json: bool = False, wpm: float | None = None) -> int:
             + f"\nPace: {settings.words_per_minute:g} wpm · "
             f"{len(book.chapters)} chapters · {book.total_minutes:.0f} min total\n"
         )
+        current_section = object()
         for ch in book.chapters:
+            if ch.section_id != current_section:
+                current_section = ch.section_id
+                if ch.section_title:
+                    print(f"\n  [{ch.section_title}]")
             print(f"  Ch {ch.number}: {ch.title} — {ch.minutes:g} min")
         _print_plan(plan)
     return 0
@@ -641,8 +646,15 @@ def _plan_to_dict(plan: Plan) -> dict:
         "book": {
             "title": plan.book.title,
             "author": plan.book.author,
+            "has_sections": plan.book.has_sections,
             "chapters": [
-                {"number": c.number, "title": c.title, "minutes": c.minutes}
+                {
+                    "number": c.number,
+                    "title": c.title,
+                    "minutes": c.minutes,
+                    "section_id": c.section_id,
+                    "section_title": c.section_title or None,
+                }
                 for c in plan.book.chapters
             ],
         },
