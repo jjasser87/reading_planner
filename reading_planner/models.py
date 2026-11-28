@@ -113,9 +113,12 @@ class Session:
             if seg.chapter_title:
                 label += f" “{seg.chapter_title}”"
             if seg.is_partial:
-                label += f" — {seg.minutes:.0f} min (stop; {seg.remaining_after:.0f} min left)"
+                label += (
+                    f" — {seg.minutes:g} min "
+                    f"(stop; {seg.remaining_after:g} min left)"
+                )
             else:
-                label += f" — {seg.minutes:.0f} min"
+                label += f" — {seg.minutes:g} min"
             parts.append(label)
         return "; ".join(parts)
 

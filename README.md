@@ -5,7 +5,7 @@ Terminal testing interface for the [Reading app plan](https://app.notion.com/p/4
 Focused on exercising the MVP flows from that plan — not a full product:
 
 1. **Setup** — pace (wpm), reading windows, calendar name
-2. **Add a book** — worked example, manual chapter minutes, or page ranges
+2. **Add a book** — EPUB import, worked example, manual chapter minutes, or page ranges
 3. **Chapter lengths** — edit estimated minutes
 4. **Plan preview** — session list from the scheduling rules + finish date
 5. **Approve** — write mock “Reading” calendar events
@@ -14,6 +14,7 @@ Focused on exercising the MVP flows from that plan — not a full product:
 ## Requirements
 
 - Python 3.10+
+- DRM-free `.epub` files for import (Kindle/Adobe DRM will be rejected)
 
 ## Install
 
@@ -26,25 +27,28 @@ pip install -e ".[dev]"
 Interactive harness:
 
 ```bash
-python -m reading_planner
+python3 -m reading_planner
 # or
 reading-planner
 ```
 
-One-shot Notion worked example:
+In the menu: **2 → d** and give a path to a `.epub`. Chapter word counts are converted to minutes with your pace (default 250 wpm). Then **4** preview / **5** approve.
+
+One-shot commands:
 
 ```bash
-python -m reading_planner --demo
-python -m reading_planner --demo --json
+python3 -m reading_planner --demo
+python3 -m reading_planner --epub /path/to/book.epub
+python3 -m reading_planner --epub /path/to/book.epub --wpm 220 --json
 ```
 
 ## Tests
 
 ```bash
-pytest
+python3 -m pytest
 ```
 
-The suite includes the plan’s worked example (chapter times 45, 8, 6, 70, 20 → four sessions of 45 / 44 / 40 / 20 minutes).
+The suite includes the plan’s worked example (chapter times 45, 8, 6, 70, 20 → four sessions of 45 / 44 / 40 / 20 minutes) and EPUB import fixtures.
 
 ## Scheduling rules (summary)
 
