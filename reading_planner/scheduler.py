@@ -10,12 +10,16 @@ Rules (flag is New or Continue):
   counter does not reset.
 - Continue, ≥ 60 remaining: read 30, stop, keep Continue.
 - Continue, < 60 remaining: read the rest, stop, flag → New.
+- Section boundary: a session never continues into a chapter whose
+  section_id differs from the chapter just finished. The next session
+  starts the new section. Books without section_id keep the rules above.
 """
 
 from __future__ import annotations
 
 from reading_planner.models import (
     Book,
+    Chapter,
     ChapterFlag,
     ReadingState,
     Session,
@@ -55,6 +59,16 @@ def build_sessions(
 def _remaining_in_chapter(book: Book, state: ReadingState) -> float:
     chapter = book.chapters[state.chapter_index]
     return max(0.0, chapter.minutes - state.minutes_into_chapter)
+
+
+def _crosses_section(current: Chapter, nxt: Chapter) -> bool:
+    """True when moving from *current* to *nxt* would enter a new section.
+
+    Flat books (all section_id None) never cross. A change of section_id —
+    including None → \"section-1\" for front-matter into Book One — stops the
+    session at the end of the current chapter/section.
+    """
+    return current.section_id != nxt.section_id
 
 
 def _next_session(
@@ -203,10 +217,18 @@ def _new_session(
                 flag_after=ChapterFlag.NEW,
             )
 
+        nxt = book.chapters[state.chapter_index]
+        # Never pack across a section / part boundary.
+        if _crosses_section(chapter, nxt):
+            return Session(
+                index=session_index,
+                segments=segments,
+                flag_after=ChapterFlag.NEW,
+            )
+
         # Peek next: if ≥ 60, the next loop iteration takes 30 and Continues.
         # If < 60, we continue packing into this same session.
-        next_remaining = book.chapters[state.chapter_index].minutes
-        if next_remaining >= LONG_CHAPTER_MINUTES:
+        if nxt.minutes >= LONG_CHAPTER_MINUTES:
             # Fold the 30-min chunk into this session (plan example session 2).
             continue
         # else: loop and add the next short/medium chapter

@@ -58,3 +58,6 @@ Each book carries a flag: **New** or **Continue**.
 - **New**, chapter &lt; 60 → read it, counter +1; stop if ≥ 10 min; if &lt; 10 keep going while counter &lt; 3 (and may take 30 of a following long chapter)
 - **Continue**, ≥ 60 remaining → read 30, keep Continue
 - **Continue**, &lt; 60 remaining → finish chapter, flag → New
+- **Section boundary** → a session never crosses into the next part/Book. Stop at the end of the section; the next session starts the new one. Flat books (no TOC hierarchy) ignore this.
+
+EPUB import preserves NCX / nested nav hierarchy: parent entries (e.g. “Book One”) become `section_id` / `section_title` on their child chapters.

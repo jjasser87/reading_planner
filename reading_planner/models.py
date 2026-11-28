@@ -22,6 +22,10 @@ class Chapter:
     number: int
     title: str
     minutes: float  # estimated reading time at the reader's pace
+    # Optional part/Book grouping from EPUB TOC hierarchy. None = no section
+    # (flat books never stop for section boundaries).
+    section_id: Optional[str] = None
+    section_title: str = ""
 
     def __post_init__(self) -> None:
         if self.minutes < 0:
@@ -37,6 +41,10 @@ class Book:
     @property
     def total_minutes(self) -> float:
         return sum(c.minutes for c in self.chapters)
+
+    @property
+    def has_sections(self) -> bool:
+        return any(c.section_id is not None for c in self.chapters)
 
 
 @dataclass
