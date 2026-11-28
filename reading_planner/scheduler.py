@@ -10,9 +10,12 @@ Rules (flag is New or Continue):
   counter does not reset.
 - Continue, ≥ 60 remaining: read 30, stop, keep Continue.
 - Continue, < 60 remaining: read the rest, stop, flag → New.
-- Section boundary: a session never continues into a chapter whose
-  section_id differs from the chapter just finished. The next session
-  starts the new section. Books without section_id keep the rules above.
+- Section boundary: prefer stopping before a chapter whose section_id
+  differs from the chapter just finished. If the session so far is still
+  under the short-chapter threshold (under 10 min), keep packing into the
+  next section so leftover crumbs and short sections do not become tiny
+  solo sessions. Once the session already has 10+ minutes, the boundary is
+  hard. Books without section_id keep the rules above.
 """
 
 from __future__ import annotations
@@ -64,11 +67,19 @@ def _remaining_in_chapter(book: Book, state: ReadingState) -> float:
 def _crosses_section(current: Chapter, nxt: Chapter) -> bool:
     """True when moving from *current* to *nxt* would enter a new section.
 
-    Flat books (all section_id None) never cross. A change of section_id —
-    including None → \"section-1\" for front-matter into Book One — stops the
-    session at the end of the current chapter/section.
+    Flat books (all section_id None) never cross — both ids are None so they
+    compare equal. A change of section_id means a part/Book boundary.
     """
     return current.section_id != nxt.section_id
+
+
+def _hard_section_stop(session_minutes: float) -> bool:
+    """Section ends are hard once the session already has a real length.
+
+    Under the short-chapter threshold, allow packing across the boundary so a
+    1–9 minute leftover (or a short one-chapter section) is not left alone.
+    """
+    return session_minutes >= SHORT_CHAPTER_THRESHOLD
 
 
 def _next_session(
@@ -218,8 +229,10 @@ def _new_session(
             )
 
         nxt = book.chapters[state.chapter_index]
-        # Never pack across a section / part boundary.
-        if _crosses_section(chapter, nxt):
+        session_so_far = sum(s.minutes for s in segments)
+        # Prefer stopping at a section / part boundary once this session is
+        # already a real read (≥ short threshold). Soft-cross when shorter.
+        if _crosses_section(chapter, nxt) and _hard_section_stop(session_so_far):
             return Session(
                 index=session_index,
                 segments=segments,
@@ -228,6 +241,8 @@ def _new_session(
 
         # Peek next: if ≥ 60, the next loop iteration takes 30 and Continues.
         # If < 60, we continue packing into this same session.
+        # Soft section cross: same — fold a long next chapter's 30-min chunk
+        # only when we are still under the short threshold.
         if nxt.minutes >= LONG_CHAPTER_MINUTES:
             # Fold the 30-min chunk into this session (plan example session 2).
             continue

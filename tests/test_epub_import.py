@@ -43,6 +43,17 @@ def test_ncx_preserves_section_grouping(tmp_path: Path):
     assert book.chapters[0].section_id != book.chapters[2].section_id
 
 
+def test_sectioned_epub_skips_front_and_back_matter(tmp_path: Path):
+    """Epigraph before Book One and bio after last Book are not chapters."""
+    epub = write_sectioned_ncx_epub(tmp_path / "sectioned.epub")
+    book = book_from_epub(epub, words_per_minute=250.0)
+    titles = [c.title for c in book.chapters]
+    assert "Epigraph" not in titles
+    assert not any("Biography" in t for t in titles)
+    assert titles[0] == "One"
+    assert titles[-1] == "Four"
+
+
 def test_book_from_epub_respects_pace(tmp_path: Path):
     epub = write_sample_epub(tmp_path / "sample.epub")
     slow = book_from_epub(epub, words_per_minute=100.0)

@@ -81,13 +81,16 @@ def write_sample_epub(path: Path) -> Path:
 def write_sectioned_ncx_epub(path: Path) -> Path:
     """EPUB2-style NCX with two nested Books (sections) and short chapters.
 
-    Structure mirrors Forever Free: part title pages nest chapter navPoints.
-    Part pages are near-empty so default min_words drops them; chapters keep
-    the parent's section_id.
+    Structure mirrors Forever Free: front-matter leaf (Epigraph), part title
+    pages nesting chapter navPoints, then back-matter bio. Part pages are
+    near-empty so default min_words drops them; chapters keep the parent's
+    section_id. Front/back leaves are long enough to import if not skipped.
     """
     # ~50 words each → under the 10-min stop at 250 wpm; useful for packing tests
     # when wpm is lowered in a test.
     ch_body = " ".join(["word"] * 50)
+    front_body = " ".join(["front"] * 80)
+    bio_body = " ".join(["bio"] * 80)
     files = {
         "mimetype": b"application/epub+zip",
         "META-INF/container.xml": b"""<?xml version="1.0"?>
@@ -108,20 +111,24 @@ def write_sectioned_ncx_epub(path: Path) -> Path:
   </metadata>
   <manifest>
     <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="epi" href="epigraph.html" media-type="application/xhtml+xml"/>
     <item id="p1" href="part1.html" media-type="application/xhtml+xml"/>
     <item id="c1" href="ch1.html" media-type="application/xhtml+xml"/>
     <item id="c2" href="ch2.html" media-type="application/xhtml+xml"/>
     <item id="p2" href="part2.html" media-type="application/xhtml+xml"/>
     <item id="c3" href="ch3.html" media-type="application/xhtml+xml"/>
     <item id="c4" href="ch4.html" media-type="application/xhtml+xml"/>
+    <item id="bio" href="authorbio.html" media-type="application/xhtml+xml"/>
   </manifest>
   <spine toc="ncx">
+    <itemref idref="epi"/>
     <itemref idref="p1"/>
     <itemref idref="c1"/>
     <itemref idref="c2"/>
     <itemref idref="p2"/>
     <itemref idref="c3"/>
     <itemref idref="c4"/>
+    <itemref idref="bio"/>
   </spine>
 </package>
 """,
@@ -133,33 +140,44 @@ def write_sectioned_ncx_epub(path: Path) -> Path:
   </head>
   <docTitle><text>Sectioned Test Book</text></docTitle>
   <navMap>
-    <navPoint id="part1" playOrder="1">
+    <navPoint id="epi" playOrder="1">
+      <navLabel><text>Epigraph</text></navLabel>
+      <content src="epigraph.html"/>
+    </navPoint>
+    <navPoint id="part1" playOrder="2">
       <navLabel><text>Book One: Genesis</text></navLabel>
       <content src="part1.html"/>
-      <navPoint id="c1" playOrder="2">
+      <navPoint id="c1" playOrder="3">
         <navLabel><text>One</text></navLabel>
         <content src="ch1.html"/>
       </navPoint>
-      <navPoint id="c2" playOrder="3">
+      <navPoint id="c2" playOrder="4">
         <navLabel><text>Two</text></navLabel>
         <content src="ch2.html"/>
       </navPoint>
     </navPoint>
-    <navPoint id="part2" playOrder="4">
+    <navPoint id="part2" playOrder="5">
       <navLabel><text>Book Two: Exodus</text></navLabel>
       <content src="part2.html"/>
-      <navPoint id="c3" playOrder="5">
+      <navPoint id="c3" playOrder="6">
         <navLabel><text>Three</text></navLabel>
         <content src="ch3.html"/>
       </navPoint>
-      <navPoint id="c4" playOrder="6">
+      <navPoint id="c4" playOrder="7">
         <navLabel><text>Four</text></navLabel>
         <content src="ch4.html"/>
       </navPoint>
     </navPoint>
+    <navPoint id="bio" playOrder="8">
+      <navLabel><text>A Biography of the Author</text></navLabel>
+      <content src="authorbio.html"/>
+    </navPoint>
   </navMap>
 </ncx>
 """,
+        "OEBPS/epigraph.html": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Epigraph</h1><p>{front_body}</p></body></html>
+""".encode(),
         "OEBPS/part1.html": b"""<?xml version="1.0"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Book One</h1></body></html>
 """,
@@ -177,6 +195,9 @@ def write_sectioned_ncx_epub(path: Path) -> Path:
 """.encode(),
         "OEBPS/ch4.html": f"""<?xml version="1.0"?>
 <html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Four</h1><p>{ch_body}</p></body></html>
+""".encode(),
+        "OEBPS/authorbio.html": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Bio</h1><p>{bio_body}</p></body></html>
 """.encode(),
     }
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -7,6 +7,11 @@ Nested TOC entries (NCX navPoints with children, or nested EPUB3 nav lists)
 become sections: parent labels (e.g. \"Book One\") set section_id/title on child
 chapters; the parent document itself is skipped as a chapter.
 
+When the TOC has sections, book start is the first section parent (e.g. Book One).
+Top-level leaves before that (epigraph, ads) and after the last section (bio,
+bonus title pages) are treated as front/back matter and dropped. Flat TOCs keep
+name-based skip hints only.
+
 Encrypted/DRM titles are rejected with a clear error — Kindle DRM files cannot
 be read this way.
 """
@@ -39,6 +44,16 @@ _SKIP_NAME_HINTS = (
     "dedication",
     "halftitle",
     "also-by",
+    "epigraph",
+    "foreword",
+    "preface",
+    "acknowledgment",
+    "acknowledgement",
+    "afterword",
+    "about the author",
+    "about-the-author",
+    "authorbio",
+    "biography",
 )
 
 
@@ -386,6 +401,19 @@ def _parse_ncx(data: bytes, base: str) -> list[TocEntry]:
 # --- Chapter assembly --------------------------------------------------------
 
 
+def _body_toc_range(toc_entries: list[TocEntry]) -> tuple[int, int] | None:
+    """Return inclusive [first, last] indices of top-level section parents.
+
+    When the TOC has nested sections (Books / Parts), the actual book runs from
+    the first section through the last. Top-level leaves outside that range are
+    front or back matter. Returns None when there are no sections (flat TOC).
+    """
+    section_indexes = [i for i, e in enumerate(toc_entries) if e.is_section]
+    if not section_indexes:
+        return None
+    return section_indexes[0], section_indexes[-1]
+
+
 def _chapters_from_toc(
     zf: zipfile.ZipFile,
     toc_entries: list[TocEntry],
@@ -397,10 +425,14 @@ def _chapters_from_toc(
     Parent navPoints/items that have children are treated as section
     boundaries (e.g. \"Book One\"), not as chapters themselves — their own
     href is skipped even if it has enough words (usually a part title page).
+
+    When sections exist, only entries from the first section through the last
+    are imported (front/back matter outside that span is dropped).
     """
     chapters: list[EpubChapterRaw] = []
     seen: set[str] = set()
     section_seq = 0
+    body_range = _body_toc_range(toc_entries)
 
     def add_leaf(
         title: str,
@@ -442,7 +474,13 @@ def _chapters_from_toc(
             return
         add_leaf(entry.title, entry.href, section_id, section_title)
 
-    for entry in toc_entries:
+    if body_range is not None:
+        start, end = body_range
+        entries = toc_entries[start : end + 1]
+    else:
+        entries = toc_entries
+
+    for entry in entries:
         walk(entry, None, "")
     return chapters
 
