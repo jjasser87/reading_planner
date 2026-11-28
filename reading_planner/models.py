@@ -138,7 +138,7 @@ class ReadingState:
     flag: ChapterFlag = ChapterFlag.NEW
     chapter_index: int = 0  # 0-based index into book.chapters
     minutes_into_chapter: float = 0.0
-    short_chapter_counter: int = 0  # persists across sessions while New
+    short_chapter_counter: int = 0  # unused (My Reading is time-based; kept for state clone)
 
     def clone(self) -> ReadingState:
         return ReadingState(
