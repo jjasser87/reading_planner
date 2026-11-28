@@ -183,29 +183,72 @@ def test_section_boundary_blocks_long_chapter_fold_in():
     assert sessions[1].flag_after is ChapterFlag.CONTINUE
 
 
-def test_short_section_soft_crosses_into_next():
-    """A short one-chapter section (<10 min) packs into the next Book."""
+def test_short_section_soft_crosses_into_short_next():
+    """A short section soft-crosses only when the entire next section is short."""
     book = Book(
         title="Short part",
         chapters=[
             Chapter(1, "Only", 9, section_id="section-1", section_title="Book One"),
-            Chapter(2, "Next", 12, section_id="section-2", section_title="Book Two"),
-            Chapter(3, "After", 12, section_id="section-2", section_title="Book Two"),
+            Chapter(2, "Tiny", 5, section_id="section-2", section_title="Book Two"),
+            Chapter(3, "After", 12, section_id="section-3", section_title="Book Three"),
         ],
     )
     sessions, _ = build_sessions(book)
-    # 9 < 10 → soft-cross; then Ch 2 is 12 ≥ 10 → stop. Ch 3 alone next.
+    # Book Two is entirely 5 < 10 → soft-cross; then Book Three starts alone.
     assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
         [1, 2],
         [3],
     ]
-    assert sessions[0].minutes == 21
+    assert sessions[0].minutes == 14
 
 
-def test_section_end_crumb_soft_crosses():
-    """Leftover under-10 crumb at a Book end packs with the next Book start."""
+def test_short_leftover_does_not_soft_cross_into_long_section():
+    """Under-10 leftover must not pull the first chapter of a long next Book."""
     book = Book(
-        title="Crumb",
+        title="Long next",
+        chapters=[
+            Chapter(1, "Sixteen", 4.3, section_id="section-3", section_title="Book Three"),
+            Chapter(2, "Seventeen", 4.5, section_id="section-3", section_title="Book Three"),
+            Chapter(3, "Eighteen", 10.5, section_id="section-4", section_title="Book Four"),
+            Chapter(4, "Nineteen", 6.2, section_id="section-4", section_title="Book Four"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    # 4.3 + 4.5 = 8.8 < 10, but Book Four totals 16.7 ≥ 10 → hard stop.
+    assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
+        [1, 2],
+        [3],
+        [4],
+    ]
+    assert round(sessions[0].minutes, 1) == 8.8
+    assert sessions[1].minutes == 10.5
+
+
+def test_section_end_crumb_soft_crosses_into_short_next():
+    """Leftover crumb soft-crosses when the entire next Book is under 10."""
+    book = Book(
+        title="Crumb short next",
+        chapters=[
+            Chapter(1, "Longish", 12, section_id="section-1", section_title="Book One"),
+            Chapter(2, "Crumb", 2, section_id="section-1", section_title="Book One"),
+            Chapter(3, "Tiny", 8, section_id="section-2", section_title="Book Two"),
+            Chapter(4, "After", 15, section_id="section-3", section_title="Book Three"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    # Ch 1 alone. Ch 2 (2) + entire Book Two (8) soft-cross; Book Three alone.
+    assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
+        [1],
+        [2, 3],
+        [4],
+    ]
+    assert sessions[1].minutes == 10
+
+
+def test_section_end_crumb_hard_stops_before_long_next():
+    """Leftover crumb stays alone when the next Book is long."""
+    book = Book(
+        title="Crumb long next",
         chapters=[
             Chapter(1, "Longish", 12, section_id="section-1", section_title="Book One"),
             Chapter(2, "Crumb", 2, section_id="section-1", section_title="Book One"),
@@ -213,12 +256,12 @@ def test_section_end_crumb_soft_crosses():
         ],
     )
     sessions, _ = build_sessions(book)
-    # Ch 1 alone (12 ≥ 10). Ch 2 (2) soft-crosses into Ch 3 (15) → stop after 15.
     assert [ [seg.chapter_number for seg in s.segments] for s in sessions ] == [
         [1],
-        [2, 3],
+        [2],
+        [3],
     ]
-    assert sessions[1].minutes == 17
+    assert sessions[1].minutes == 2
 
 
 def test_flat_book_unchanged_without_sections():
