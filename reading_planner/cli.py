@@ -52,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--demo",
         action="store_true",
-        help="Load the Notion worked example and print the plan, then exit",
+        help="Load the flat-book demo and print the plan, then exit",
     )
     parser.add_argument(
         "--epub",
@@ -92,7 +92,7 @@ def run_demo(as_json: bool = False, wpm: float | None = None) -> int:
         print(json.dumps(_plan_to_dict(plan), indent=2))
     else:
         _print_banner()
-        print("Demo: Notion worked example (45, 8, 6, 70, 20 min)\n")
+        print("Demo: flat-book example (45, 8, 6, 70, 20 min → 45/14/30/40/20)\n")
         _print_plan(plan)
     return 0
 
@@ -222,7 +222,7 @@ def _print_status(app: AppState) -> None:
         f"  Flag: {app.reading_state.flag.value}, "
         f"chapter index {app.reading_state.chapter_index}, "
         f"{app.reading_state.minutes_into_chapter:.0f} min into chapter, "
-        f"short-counter={app.reading_state.short_chapter_counter}"
+        f"flag={app.reading_state.flag.value}"
     )
     if app.plan:
         print(
@@ -297,7 +297,7 @@ def _parse_window(line: str) -> ReadingWindow:
 def _cmd_add_book(app: AppState) -> None:
     print(
         "\n— Add book —\n"
-        "  a) Load Notion worked example (45, 8, 6, 70, 20)\n"
+        "  a) Load flat-book demo (45, 8, 6, 70, 20 → 45/14/30/40/20)\n"
         "  b) Enter chapters as minutes\n"
         "  c) Enter chapters as page ranges\n"
         "  d) Import DRM-free EPUB\n"
@@ -553,26 +553,20 @@ def _cmd_outcome(app: AppState) -> None:
 
 
 def _cmd_worked_example(app: AppState) -> None:
-    """Assert the Notion worked example produces the documented sessions."""
+    """Assert the flat-book demo produces My Reading sessions."""
     book = FELLOWSHIP_EXAMPLE
     sessions, _ = build_sessions(book)
-    expected = [
-        (["Ch 1"], 45.0),
-        (["Ch 2", "Ch 3", "Ch 4 partial"], 44.0),
-        (["Ch 4 rest"], 40.0),
-        (["Ch 5"], 20.0),
-    ]
-    print("\n— Worked example check —")
+    expected = [45.0, 14.0, 30.0, 40.0, 20.0]
+    print("\n— Flat demo check (My Reading) —")
     ok = True
-    if len(sessions) != 4:
-        print(f"FAIL: expected 4 sessions, got {len(sessions)}")
+    if len(sessions) != 5:
+        print(f"FAIL: expected 5 sessions, got {len(sessions)}")
         ok = False
     for i, session in enumerate(sessions):
         print(f"  Session {session.index}: {session.describe()}  [{session.minutes:g} min]")
-        if i < len(expected) and abs(session.minutes - expected[i][1]) > 0.01:
-            print(f"    FAIL: expected ~{expected[i][1]:g} min")
+        if i < len(expected) and abs(session.minutes - expected[i]) > 0.01:
+            print(f"    FAIL: expected ~{expected[i]:g} min")
             ok = False
-    # Structure checks
     if sessions:
         if not (
             len(sessions[0].segments) == 1
@@ -583,25 +577,31 @@ def _cmd_worked_example(app: AppState) -> None:
             ok = False
         if len(sessions) >= 2:
             nums = [s.chapter_number for s in sessions[1].segments]
-            if nums != [2, 3, 4] or sessions[1].flag_after is not ChapterFlag.CONTINUE:
-                print("  FAIL: session 2 should be Ch 2+3+30 of 4, flag Continue")
-                ok = False
-            elif abs(sessions[1].minutes - 44) > 0.01:
+            if nums != [2, 3] or sessions[1].flag_after is not ChapterFlag.NEW:
+                print("  FAIL: session 2 should be Ch 2+3 (14), flag New")
                 ok = False
         if len(sessions) >= 3:
             if (
                 sessions[2].segments[0].chapter_number != 4
-                or abs(sessions[2].minutes - 40) > 0.01
-                or sessions[2].flag_after is not ChapterFlag.NEW
+                or abs(sessions[2].minutes - 30) > 0.01
+                or sessions[2].flag_after is not ChapterFlag.CONTINUE
             ):
-                print("  FAIL: session 3 should finish Ch 4 (40), flag New")
+                print("  FAIL: session 3 should be 30 of Ch 4, flag Continue")
                 ok = False
         if len(sessions) >= 4:
             if (
-                sessions[3].segments[0].chapter_number != 5
-                or abs(sessions[3].minutes - 20) > 0.01
+                sessions[3].segments[0].chapter_number != 4
+                or abs(sessions[3].minutes - 40) > 0.01
+                or sessions[3].flag_after is not ChapterFlag.NEW
             ):
-                print("  FAIL: session 4 should be Ch 5 (20)")
+                print("  FAIL: session 4 should finish Ch 4 (40), flag New")
+                ok = False
+        if len(sessions) >= 5:
+            if (
+                sessions[4].segments[0].chapter_number != 5
+                or abs(sessions[4].minutes - 20) > 0.01
+            ):
+                print("  FAIL: session 5 should be Ch 5 (20)")
                 ok = False
     print("PASS" if ok else "FAIL")
     # Also load into app for further poking

@@ -7,7 +7,7 @@ from datetime import time
 from reading_planner.models import Book, Chapter, ReadingWindow, Settings
 
 
-# Worked example from the Notion plan (made-up chapter times).
+# Flat-book demo (made-up chapter times) exercising My Reading packing.
 FELLOWSHIP_EXAMPLE = Book(
     title="The Fellowship of the Ring (example)",
     author="J.R.R. Tolkien",

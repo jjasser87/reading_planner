@@ -48,16 +48,18 @@ python3 -m reading_planner --epub /path/to/book.epub --wpm 220 --json
 python3 -m pytest
 ```
 
-The suite includes the plan’s worked example (chapter times 45, 8, 6, 70, 20 → four sessions of 45 / 44 / 40 / 20 minutes) and EPUB import fixtures.
+The suite includes a flat-book example (chapter times 45, 8, 6, 70, 20 → five sessions of 45 / 14 / 30 / 40 / 20 minutes) and EPUB import fixtures.
 
 ## Scheduling rules (summary)
 
-Each book carries a flag: **New** or **Continue**.
+Canonical source: [My Reading](https://app.notion.com/p/42474eb042938043bdd9c4bb14cda052). Each book carries a flag: **New** or **Continue**.
 
-- **New**, chapter ≥ 60 min → read 30, stop, flag → Continue
-- **New**, chapter &lt; 60 → read it, counter +1; stop if ≥ 10 min; if &lt; 10 keep going while counter &lt; 3 (and may take 30 of a following long chapter)
 - **Continue**, ≥ 60 remaining → read 30, keep Continue
 - **Continue**, &lt; 60 remaining → finish chapter, flag → New
-- **Section boundary** → prefer stopping before the next part/Book. Soft-cross only when the session so far is under 10 min *and* the entire next section is also under 10 min; a long incoming section always starts its own session. Flat books (no TOC hierarchy) ignore this.
+- **New**, chapter ≥ 60 → read 30, stop, flag → Continue
+- **New**, chapter &lt; 60 → read it; keep reading until the session reaches 10 min (e.g. 8 + 59 → 67). If the next chapter is still ≥ 60 while under 10, take 30 of it and Continue
+- **Section boundary** → once the session has 10+ min, ending a section stops it. A session still under 10 carries into the next section
+- **Short section ender** → once the session has 10+, if the next chapter is under 10 and ends the section, read it too and stop (e.g. 8 + 59 + 9 → 76)
+- Flat books (no TOC hierarchy) ignore section stops
 
 EPUB import preserves NCX / nested nav hierarchy: parent entries (e.g. “Book One”) become `section_id` / `section_title` on their child chapters.
