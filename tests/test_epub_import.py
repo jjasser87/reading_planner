@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from reading_planner.epub_import import EpubImportError, book_from_epub, words_to_minutes
+from reading_planner.scheduler import build_sessions
+from tests.epub_fixtures import write_drm_stub_epub, write_sample_epub
+
+
+def test_book_from_epub_counts_chapters(tmp_path: Path):
+    epub = write_sample_epub(tmp_path / "sample.epub")
+    book = book_from_epub(epub, words_per_minute=250.0)
+    assert book.title == "Sample Test Book"
+    assert book.author == "Test Author"
+    assert len(book.chapters) == 2
+    assert book.chapters[0].title == "First Chapter"
+    assert book.chapters[1].title == "Second Chapter"
+    # ~102 and ~52 words at 250 wpm → ~0.4 and ~0.2 min
+    assert book.chapters[0].minutes == pytest.approx(0.4, abs=0.1)
+    assert book.chapters[1].minutes == pytest.approx(0.2, abs=0.1)
+
+
+def test_book_from_epub_respects_pace(tmp_path: Path):
+    epub = write_sample_epub(tmp_path / "sample.epub")
+    slow = book_from_epub(epub, words_per_minute=100.0)
+    fast = book_from_epub(epub, words_per_minute=500.0)
+    assert slow.chapters[0].minutes > fast.chapters[0].minutes
+
+
+def test_epub_builds_a_schedule(tmp_path: Path):
+    epub = write_sample_epub(tmp_path / "sample.epub")
+    # Use a low wpm so chapters clear the 10-minute session stop threshold
+    book = book_from_epub(epub, words_per_minute=5.0)
+    sessions, _ = build_sessions(book)
+    assert len(sessions) >= 1
+    assert sum(s.minutes for s in sessions) == pytest.approx(book.total_minutes)
+
+
+def test_drm_epub_rejected(tmp_path: Path):
+    epub = write_drm_stub_epub(tmp_path / "locked.epub")
+    with pytest.raises(EpubImportError, match="DRM"):
+        book_from_epub(epub)
+
+
+def test_missing_file():
+    with pytest.raises(EpubImportError, match="not found"):
+        book_from_epub("/no/such/file.epub")
+
+
+def test_words_to_minutes():
+    assert words_to_minutes(500, 250) == 2.0

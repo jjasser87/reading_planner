@@ -17,6 +17,7 @@ from reading_planner.calendar_place import (
     format_calendar_event,
 )
 from reading_planner.demo_data import FELLOWSHIP_EXAMPLE, book_from_page_ranges, default_settings
+from reading_planner.epub_import import EpubImportError, book_from_epub
 from reading_planner.models import (
     Book,
     Chapter,
@@ -54,20 +55,35 @@ def main(argv: list[str] | None = None) -> int:
         help="Load the Notion worked example and print the plan, then exit",
     )
     parser.add_argument(
+        "--epub",
+        metavar="PATH",
+        help="Import a DRM-free EPUB, print the plan, then exit",
+    )
+    parser.add_argument(
+        "--wpm",
+        type=float,
+        default=None,
+        help="Reading pace in words per minute (default: 250, or setup value)",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
-        help="With --demo, emit the plan as JSON",
+        help="With --demo/--epub, emit the plan as JSON",
     )
     args = parser.parse_args(argv)
 
     if args.demo:
-        return run_demo(as_json=args.json)
+        return run_demo(as_json=args.json, wpm=args.wpm)
+    if args.epub:
+        return run_epub(args.epub, as_json=args.json, wpm=args.wpm)
 
     return run_interactive()
 
 
-def run_demo(as_json: bool = False) -> int:
+def run_demo(as_json: bool = False, wpm: float | None = None) -> int:
     settings = default_settings()
+    if wpm is not None:
+        settings.words_per_minute = wpm
     book = FELLOWSHIP_EXAMPLE
     sessions, _ = build_sessions(book)
     plan = Plan(book=book, sessions=sessions)
@@ -77,6 +93,34 @@ def run_demo(as_json: bool = False) -> int:
     else:
         _print_banner()
         print("Demo: Notion worked example (45, 8, 6, 70, 20 min)\n")
+        _print_plan(plan)
+    return 0
+
+
+def run_epub(path: str, as_json: bool = False, wpm: float | None = None) -> int:
+    settings = default_settings()
+    if wpm is not None:
+        settings.words_per_minute = wpm
+    try:
+        book = book_from_epub(path, words_per_minute=settings.words_per_minute)
+    except EpubImportError as exc:
+        print(f"EPUB import failed: {exc}", file=sys.stderr)
+        return 1
+    sessions, _ = build_sessions(book)
+    plan = Plan(book=book, sessions=sessions)
+    apply_plan_to_calendar(plan, settings, from_date=date.today())
+    if as_json:
+        print(json.dumps(_plan_to_dict(plan), indent=2))
+    else:
+        _print_banner()
+        print(
+            f"Imported EPUB: “{book.title}”"
+            + (f" — {book.author}" if book.author else "")
+            + f"\nPace: {settings.words_per_minute:g} wpm · "
+            f"{len(book.chapters)} chapters · {book.total_minutes:.0f} min total\n"
+        )
+        for ch in book.chapters:
+            print(f"  Ch {ch.number}: {ch.title} — {ch.minutes:g} min")
         _print_plan(plan)
     return 0
 
@@ -251,6 +295,7 @@ def _cmd_add_book(app: AppState) -> None:
         "  a) Load Notion worked example (45, 8, 6, 70, 20)\n"
         "  b) Enter chapters as minutes\n"
         "  c) Enter chapters as page ranges\n"
+        "  d) Import DRM-free EPUB\n"
     )
     choice = _prompt("Choice [a]", default="a").lower()
     if choice == "a":
@@ -265,6 +310,8 @@ def _cmd_add_book(app: AppState) -> None:
         app.book = _book_from_minutes()
     elif choice == "c":
         app.book = _book_from_pages(app.settings.words_per_minute)
+    elif choice == "d":
+        app.book = _book_from_epub_prompt(app.settings.words_per_minute)
     else:
         print("Cancelled.")
         return
@@ -276,6 +323,16 @@ def _cmd_add_book(app: AppState) -> None:
     print(f"Loaded “{app.book.title}” — {len(app.book.chapters)} chapters.")
     for ch in app.book.chapters:
         print(f"  Ch {ch.number}: {ch.title or '(untitled)'} — {ch.minutes:g} min")
+
+
+def _book_from_epub_prompt(wpm: float) -> Book:
+    path = _prompt("Path to .epub file")
+    if not path:
+        raise ValueError("need an EPUB path")
+    pace = float(_prompt(f"Words per minute [{wpm:g}]", default=str(wpm)))
+    print("Reading EPUB (DRM-free only)…")
+    book = book_from_epub(path, words_per_minute=pace)
+    return book
 
 
 def _book_from_minutes() -> Book:
