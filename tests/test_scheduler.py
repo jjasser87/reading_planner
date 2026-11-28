@@ -269,3 +269,70 @@ def test_flat_book_unchanged_without_sections():
     assert not FELLOWSHIP_EXAMPLE.has_sections
     sessions, _ = build_sessions(FELLOWSHIP_EXAMPLE)
     assert [round(s.minutes) for s in sessions] == [45, 44, 40, 20]
+
+
+def test_three_short_cap_absorbs_section_end_crumb():
+    """3-cap must not leave a same-section section-ending short alone.
+
+    Forever Free pattern: Ch 24–26 hit the cap; Ch 27 (Twenty-seven) ends
+    Book Four and is under 10 — absorb it into the same session.
+    """
+    book = Book(
+        title="Section-end crumb",
+        chapters=[
+            Chapter(1, "Twenty-four", 8.6, section_id="section-4", section_title="Book Four"),
+            Chapter(2, "Twenty-five", 8.4, section_id="section-4", section_title="Book Four"),
+            Chapter(3, "Twenty-six", 4.3, section_id="section-4", section_title="Book Four"),
+            Chapter(4, "Twenty-seven", 1.8, section_id="section-4", section_title="Book Four"),
+            Chapter(5, "Twenty-eight", 10.6, section_id="section-5", section_title="Book Five"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    assert [[seg.chapter_number for seg in s.segments] for s in sessions] == [
+        [1, 2, 3, 4],
+        [5],
+    ]
+    assert round(sessions[0].minutes, 1) == 23.1
+    assert sessions[1].minutes == 10.6
+
+
+def test_three_short_cap_still_applies_mid_section():
+    """Cap still stops mid-section when the next short does not end the section."""
+    book = Book(
+        title="Mid-section cap",
+        chapters=[
+            Chapter(1, "a", 5, section_id="section-1", section_title="Book One"),
+            Chapter(2, "b", 5, section_id="section-1", section_title="Book One"),
+            Chapter(3, "c", 5, section_id="section-1", section_title="Book One"),
+            Chapter(4, "d", 5, section_id="section-1", section_title="Book One"),
+            Chapter(5, "e", 5, section_id="section-1", section_title="Book One"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    assert [[seg.chapter_number for seg in s.segments] for s in sessions] == [
+        [1, 2, 3],
+        [4, 5],
+    ]
+
+
+def test_section_end_short_breaks_counter_for_soft_cross():
+    """Finishing a section-ending short resets the counter before soft-cross."""
+    book = Book(
+        title="Break then soft-cross",
+        chapters=[
+            Chapter(1, "a", 4, section_id="section-1", section_title="Book One"),
+            Chapter(2, "b", 4, section_id="section-1", section_title="Book One"),
+            # Ends Book One under 10 → break counter, then soft-cross into short Book Two
+            Chapter(3, "c", 1, section_id="section-2", section_title="Book Two"),
+            Chapter(4, "d", 2, section_id="section-2", section_title="Book Two"),
+            Chapter(5, "e", 3, section_id="section-2", section_title="Book Two"),
+            Chapter(6, "f", 12, section_id="section-3", section_title="Book Three"),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    # Ch 1+2 (8) soft-cross into entire Book Two (6) with a fresh counter → one session.
+    assert [[seg.chapter_number for seg in s.segments] for s in sessions] == [
+        [1, 2, 3, 4, 5],
+        [6],
+    ]
+    assert sessions[0].minutes == 14

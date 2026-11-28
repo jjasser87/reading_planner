@@ -19,6 +19,11 @@ Rules (flag is New or Continue):
   because the leftover crumb is short. Once the session already has 10+
   minutes, the boundary is hard. Books without section_id keep the rules
   above.
+- Section-end short chapter: when a chapter under 10 minutes ends a
+  section (last chapter of its part/Book), break the short-chapter
+  counter (reset to 0). The 3-short cap must not leave that same-section
+  trailing crumb alone — absorb it into the current session first, then
+  apply soft-cross rules for the next section.
 """
 
 from __future__ import annotations
@@ -74,6 +79,43 @@ def _crosses_section(current: Chapter, nxt: Chapter) -> bool:
     compare equal. A change of section_id means a part/Book boundary.
     """
     return current.section_id != nxt.section_id
+
+
+def _ends_section(book: Book, chapter_index: int) -> bool:
+    """True if *chapter_index* is the last chapter of a real section.
+
+    Requires ``book.has_sections`` so flat books keep the plain 3-cap.
+    End of the book counts as ending the current section.
+    """
+    if not book.has_sections:
+        return False
+    if chapter_index < 0 or chapter_index >= len(book.chapters):
+        return False
+    if chapter_index + 1 >= len(book.chapters):
+        return True
+    return book.chapters[chapter_index].section_id != book.chapters[
+        chapter_index + 1
+    ].section_id
+
+
+def _absorb_section_end_crumb(book: Book, state: ReadingState) -> bool:
+    """True when the 3-cap should yield to a same-section trailing short.
+
+    If the next chapter is still in the current section, under 10 minutes,
+    and ends that section, keep packing so the crumb is not left alone.
+    """
+    if not book.has_sections or state.chapter_index >= len(book.chapters):
+        return False
+    nxt = book.chapters[state.chapter_index]
+    if nxt.minutes >= SHORT_CHAPTER_THRESHOLD:
+        return False
+    if not _ends_section(book, state.chapter_index):
+        return False
+    # Same section as the chapter just finished (index - 1).
+    if state.chapter_index == 0:
+        return False
+    prev = book.chapters[state.chapter_index - 1]
+    return not _crosses_section(prev, nxt)
 
 
 def _section_length_from(book: Book, start_index: int) -> float:
@@ -241,13 +283,23 @@ def _new_session(
                 flag_after=ChapterFlag.NEW,
             )
 
-        # Under 10 minutes: keep going while counter < 3, peeking at next.
+        # Under 10 minutes and this chapter ends its section → break the
+        # short-chapter counter so a soft-cross (when allowed) packs the
+        # next short section with a fresh count.
+        finished_index = state.chapter_index - 1
+        if _ends_section(book, finished_index):
+            state.short_chapter_counter = 0
+
+        # Keep going while counter < 3, peeking at next. Exception: absorb a
+        # same-section section-ending short rather than stranding it alone
+        # after the 3-cap (Forever Free Ch 27 / Twenty-seven).
         if state.short_chapter_counter >= MAX_SHORT_CHAPTERS:
-            return Session(
-                index=session_index,
-                segments=segments,
-                flag_after=ChapterFlag.NEW,
-            )
+            if not _absorb_section_end_crumb(book, state):
+                return Session(
+                    index=session_index,
+                    segments=segments,
+                    flag_after=ChapterFlag.NEW,
+                )
 
         if state.chapter_index >= len(book.chapters):
             return Session(
