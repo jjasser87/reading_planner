@@ -280,6 +280,54 @@ def test_mid_section_short_not_absorbed_unless_section_ender():
     ]
 
 
+def test_short_book_ender_flat_after_medium():
+    """After ≥10 on a flat book, absorb a under-10 last chapter into this session."""
+    book = Book(
+        title="Flat ender",
+        chapters=[
+            Chapter(1, "a", 12),
+            Chapter(2, "last", 5),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    assert [[seg.chapter_number for seg in s.segments] for s in sessions] == [[1, 2]]
+    assert sessions[0].minutes == 17
+
+
+def test_short_book_ender_flat_after_flexible_pack():
+    """8 + 59 + book-ending 9 → one 76-minute session (flat TOC)."""
+    book = Book(
+        title="Flat pack ender",
+        chapters=[
+            Chapter(1, "a", 8),
+            Chapter(2, "b", 59),
+            Chapter(3, "last", 9),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    assert [[seg.chapter_number for seg in s.segments] for s in sessions] == [[1, 2, 3]]
+    assert sessions[0].minutes == 76
+
+
+def test_mid_book_short_not_absorbed_on_flat():
+    """On a flat book, a mid-book short after ≥10 is not absorbed unless it ends the book."""
+    book = Book(
+        title="Flat mid",
+        chapters=[
+            Chapter(1, "a", 12),
+            Chapter(2, "mid", 5),
+            Chapter(3, "after", 15),
+        ],
+    )
+    sessions, _ = build_sessions(book)
+    assert [[seg.chapter_number for seg in s.segments] for s in sessions] == [
+        [1],
+        [2, 3],
+    ]
+    assert sessions[0].minutes == 12
+    assert sessions[1].minutes == 20
+
+
 def test_flat_book_ignores_section_rules():
     assert not FELLOWSHIP_EXAMPLE.has_sections
     sessions, _ = build_sessions(FELLOWSHIP_EXAMPLE)
