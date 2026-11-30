@@ -60,6 +60,7 @@ Canonical source: [My Reading](https://app.notion.com/p/42474eb042938043bdd9c4bb
 - **New**, chapter &lt; 60 → read it; keep reading until the session reaches 10 min (e.g. 8 + 59 → 67). If the next chapter is still ≥ 60 while under 10, take 30 of it and Continue
 - **Section boundary** → once the session has 10+ min, ending a section stops it. A session still under 10 carries into the next section
 - **Short section ender** → once the session has 10+, if the next chapter is under 10 and ends the section, read it too and stop (e.g. 8 + 59 + 9 → 76)
-- Flat books (no TOC hierarchy) ignore section stops
+- **Short book ender** → same absorb when the next chapter is under 10 and ends the book (last chapter), including flat books (e.g. 12 + last 5 → 17)
+- Flat books (no TOC hierarchy) ignore section stops; the short book-ender absorb still applies
 
 EPUB import preserves NCX / nested nav hierarchy: parent entries (e.g. “Book One”) become `section_id` / `section_title` on their child chapters.

@@ -12,7 +12,10 @@ Rules (flag is New or Continue):
 - Short section ender: once the session has 10+, if the next chapter is
   under 10 minutes and ends the section, read it too and stop
   (e.g. 8 + 59 + 9 → 76).
-- Flat books (no section_id) ignore section stops; packing is time-only.
+- Short book ender: same absorb when the next chapter is under 10 and
+  ends the book (last chapter), including flat books with no sections.
+- Flat books (no section_id) ignore section stops; packing is time-only
+  except for the short book-ender absorb above.
 """
 
 from __future__ import annotations
@@ -84,6 +87,20 @@ def _ends_section(book: Book, chapter_index: int) -> bool:
     return book.chapters[chapter_index].section_id != book.chapters[
         chapter_index + 1
     ].section_id
+
+
+def _ends_book(book: Book, chapter_index: int) -> bool:
+    """True if *chapter_index* is the last chapter of the book."""
+    return chapter_index >= 0 and chapter_index == len(book.chapters) - 1
+
+
+def _is_short_ender(book: Book, chapter_index: int) -> bool:
+    """Under-10 chapter that ends the current section or the whole book."""
+    if chapter_index < 0 or chapter_index >= len(book.chapters):
+        return False
+    if book.chapters[chapter_index].minutes >= SHORT_CHAPTER_THRESHOLD:
+        return False
+    return _ends_section(book, chapter_index) or _ends_book(book, chapter_index)
 
 
 def _next_session(
@@ -220,7 +237,8 @@ def _new_session(
         if session_so_far < SHORT_CHAPTER_THRESHOLD:
             continue
 
-        # Session ≥ 10. Stop at a section end, or absorb a short section ender.
+        # Session ≥ 10. Stop at a section end, or absorb a short
+        # section/book ender (< 10 that ends the section or the book).
         finished_index = state.chapter_index - 1
         if _ends_section(book, finished_index):
             return Session(
@@ -230,12 +248,10 @@ def _new_session(
             )
 
         if state.chapter_index < len(book.chapters):
-            nxt = book.chapters[state.chapter_index]
             finished = book.chapters[finished_index]
-            if (
-                nxt.minutes < SHORT_CHAPTER_THRESHOLD
-                and _ends_section(book, state.chapter_index)
-                and not _crosses_section(finished, nxt)
+            nxt = book.chapters[state.chapter_index]
+            if _is_short_ender(book, state.chapter_index) and not _crosses_section(
+                finished, nxt
             ):
                 _append_whole_chapter(book, state, segments)
                 return Session(
