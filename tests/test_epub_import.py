@@ -8,6 +8,8 @@ from reading_planner.epub_import import EpubImportError, book_from_epub, words_t
 from reading_planner.scheduler import build_sessions
 from tests.epub_fixtures import (
     write_drm_stub_epub,
+    write_false_section_ncx_only_epub,
+    write_messy_nav_epub,
     write_sample_epub,
     write_sectioned_ncx_epub,
 )
@@ -74,6 +76,48 @@ def test_drm_epub_rejected(tmp_path: Path):
     epub = write_drm_stub_epub(tmp_path / "locked.epub")
     with pytest.raises(EpubImportError, match="DRM"):
         book_from_epub(epub)
+
+
+def test_messy_nav_without_properties_imports_full_body(tmp_path: Path):
+    """Freeze-Frame-style: unlabeled NCX + nav.xhtml without properties=nav.
+
+    Must not truncate at the first nested TOC entry; must use nav titles;
+    must skip acknowledgements / from-the-author back matter.
+    """
+    epub = write_messy_nav_epub(tmp_path / "messy.epub")
+    book = book_from_epub(epub, words_per_minute=250.0)
+    titles = [c.title for c in book.chapters]
+    assert titles == [
+        "Back When We",
+        "Occasional Demons",
+        "HOW DO YOU EVEN DO IT?",
+        "Dinosaur Day",
+        "I Found my Eighth Note",
+    ]
+    assert not book.has_sections
+    assert "Acknowledgements" not in titles
+    assert "From the Author" not in titles
+
+
+def test_false_ncx_nesting_does_not_truncate_body(tmp_path: Path):
+    """Non-Book nesting must not trigger front/back body_range clipping."""
+    epub = write_false_section_ncx_only_epub(tmp_path / "false-sec.epub")
+    book = book_from_epub(epub, words_per_minute=250.0)
+    assert [c.title for c in book.chapters] == [
+        "Early Chapter",
+        "Nested Title",
+        "Later Chapter",
+    ]
+    assert not book.has_sections
+
+
+def test_messy_nav_builds_my_reading_schedule(tmp_path: Path):
+    epub = write_messy_nav_epub(tmp_path / "messy.epub")
+    # Low wpm so each ~80-word chapter clears the 10-minute stop alone.
+    book = book_from_epub(epub, words_per_minute=5.0)
+    sessions, _ = build_sessions(book)
+    assert len(sessions) == len(book.chapters)
+    assert sum(s.minutes for s in sessions) == pytest.approx(book.total_minutes)
 
 
 def test_missing_file():

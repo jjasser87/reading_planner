@@ -3,14 +3,15 @@
 EPUB is a ZIP of XHTML. We walk the TOC (nav/NCX) when present, otherwise the
 spine, count words in each content document, and convert with the reader's pace.
 
-Nested TOC entries (NCX navPoints with children, or nested EPUB3 nav lists)
-become sections: parent labels (e.g. \"Book One\") set section_id/title on child
-chapters; the parent document itself is skipped as a chapter.
+Nested TOC entries become sections only when the parent looks like a real
+structural marker (Book / Part / Volume / Section). Accidental nesting — empty
+NCX labels wrapping a fragment, decorative separators, chapter-with-subentry —
+is flattened so those parents stay ordinary chapters.
 
-When the TOC has sections, book start is the first section parent (e.g. Book One).
-Top-level leaves before that (epigraph, ads) and after the last section (bio,
-bonus title pages) are treated as front/back matter and dropped. Flat TOCs keep
-name-based skip hints only.
+When the TOC has structural sections, book start is the first such parent
+(e.g. Book One). Top-level leaves before that (epigraph, ads) and after the
+last section (bio, bonus title pages) are treated as front/back matter and
+dropped. Flat TOCs keep name-based skip hints only.
 
 Encrypted/DRM titles are rejected with a clear error — Kindle DRM files cannot
 be read this way.
@@ -32,6 +33,12 @@ from reading_planner.models import Book, Chapter
 _NS_RE = re.compile(r"\{[^}]+\}")
 _WORD_RE = re.compile(r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?")
 
+# Parent TOC labels that mark multi-chapter Books/Parts (My Reading sections).
+_STRUCTURAL_SECTION_RE = re.compile(
+    r"^\s*(book|part|volume|section)\b",
+    re.IGNORECASE,
+)
+
 _SKIP_NAME_HINTS = (
     "cover",
     "titlepage",
@@ -44,6 +51,7 @@ _SKIP_NAME_HINTS = (
     "dedication",
     "halftitle",
     "also-by",
+    "also by",
     "epigraph",
     "foreword",
     "preface",
@@ -52,8 +60,10 @@ _SKIP_NAME_HINTS = (
     "afterword",
     "about the author",
     "about-the-author",
+    "from the author",
     "authorbio",
     "biography",
+    "praise for",
 )
 
 
@@ -77,6 +87,13 @@ class TocEntry:
     @property
     def is_section(self) -> bool:
         return bool(self.children)
+
+    @property
+    def is_structural_section(self) -> bool:
+        """True when nesting marks a Book/Part/Volume/Section, not TOC noise."""
+        return bool(self.children) and bool(
+            _STRUCTURAL_SECTION_RE.match(self.title or "")
+        )
 
 
 class EpubImportError(ValueError):
@@ -264,13 +281,26 @@ def _toc_entries(
     """Return ordered TOC tree from nav or NCX (preserves nesting)."""
     nav_href = None
     ncx_href = None
+    fallback_nav_href = None
     for item in manifest.values():
         props = item.get("properties", "")
         media = item.get("media-type", "")
+        href = item["href"]
         if "nav" in props.split():
-            nav_href = item["href"]
+            nav_href = href
         if media == "application/x-dtbncx+xml":
-            ncx_href = item["href"]
+            ncx_href = href
+        # EPUB2 packages often ship a nav XHTML without properties="nav".
+        base = posixpath.basename(href).lower()
+        if fallback_nav_href is None and base in (
+            "nav.xhtml",
+            "nav.html",
+            "toc.xhtml",
+            "toc.html",
+        ):
+            fallback_nav_href = href
+    if not nav_href:
+        nav_href = fallback_nav_href
     # Also check spine toc= attribute on OPF package/spine
     if not ncx_href:
         for el in opf_root.iter():
@@ -402,13 +432,15 @@ def _parse_ncx(data: bytes, base: str) -> list[TocEntry]:
 
 
 def _body_toc_range(toc_entries: list[TocEntry]) -> tuple[int, int] | None:
-    """Return inclusive [first, last] indices of top-level section parents.
+    """Return inclusive [first, last] indices of structural section parents.
 
-    When the TOC has nested sections (Books / Parts), the actual book runs from
-    the first section through the last. Top-level leaves outside that range are
-    front or back matter. Returns None when there are no sections (flat TOC).
+    Only Book/Part/Volume/Section parents count. Accidental nesting (empty NCX
+    wrappers, decorative **** entries) must not truncate the body range.
+    Returns None when there are no structural sections (flat TOC).
     """
-    section_indexes = [i for i, e in enumerate(toc_entries) if e.is_section]
+    section_indexes = [
+        i for i, e in enumerate(toc_entries) if e.is_structural_section
+    ]
     if not section_indexes:
         return None
     return section_indexes[0], section_indexes[-1]
@@ -422,12 +454,12 @@ def _chapters_from_toc(
 ) -> list[EpubChapterRaw]:
     """Flatten TOC leaves into chapters, preserving section_id from parents.
 
-    Parent navPoints/items that have children are treated as section
-    boundaries (e.g. \"Book One\"), not as chapters themselves — their own
+    Structural parents (e.g. \"Book One\") are section boundaries — their own
     href is skipped even if it has enough words (usually a part title page).
+    Non-structural nesting is flattened so the parent remains a chapter.
 
-    When sections exist, only entries from the first section through the last
-    are imported (front/back matter outside that span is dropped).
+    When structural sections exist, only entries from the first through the
+    last are imported (front/back matter outside that span is dropped).
     """
     chapters: list[EpubChapterRaw] = []
     seen: set[str] = set()
@@ -464,13 +496,22 @@ def _chapters_from_toc(
         section_title: str,
     ) -> None:
         nonlocal section_seq
-        if entry.is_section:
+        if entry.is_structural_section:
             section_seq += 1
             sid = f"section-{section_seq}"
             stitle = entry.title
             # Do not add the parent href as a chapter; children carry the section.
             for child in entry.children:
                 walk(child, sid, stitle)
+            return
+        if entry.is_section:
+            # TOC noise nesting: keep parent as a chapter when its file is not
+            # already covered by a child, then walk children as ordinary leaves.
+            child_hrefs = {c.href for c in entry.children if c.href}
+            if entry.href and entry.href not in child_hrefs:
+                add_leaf(entry.title, entry.href, section_id, section_title)
+            for child in entry.children:
+                walk(child, section_id, section_title)
             return
         add_leaf(entry.title, entry.href, section_id, section_title)
 
