@@ -207,6 +207,244 @@ def write_sectioned_ncx_epub(path: Path) -> Path:
     return path
 
 
+def write_messy_nav_epub(path: Path) -> Path:
+    """EPUB that mirrors Freeze-Frame Revolution import traps.
+
+    - EPUB2 OPF with NCX (empty labels + false nesting that would truncate
+      ``_body_toc_range`` if any nesting counted as a section)
+    - ``nav.xhtml`` with real chapter titles but *no* ``properties=\"nav\"``
+    - One chapter nested under a non-Book parent; back matter under a
+      decorative ``****************`` parent
+    """
+    bodies = {
+        "ch1": " ".join(["alpha"] * 80),
+        "ch2": " ".join(["bravo"] * 80),
+        "ch3": " ".join(["charlie"] * 80),
+        "ch4": " ".join(["delta"] * 80),
+        "epi": " ".join(["echo"] * 80),
+        "ack": " ".join(["thanks"] * 80),
+        "bio": " ".join(["author"] * 80),
+    }
+    files = {
+        "mimetype": b"application/epub+zip",
+        "META-INF/container.xml": b"""<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf"
+              media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>
+""",
+        "OEBPS/content.opf": b"""<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">messy-nav-epub-001</dc:identifier>
+    <dc:title>Messy Nav Test Book</dc:title>
+    <dc:creator>Messy Author</dc:creator>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="nav" href="Text/nav.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c2" href="Text/ch2.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c3empty" href="Text/ch3_title.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c3" href="Text/ch3.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c4" href="Text/ch4.xhtml" media-type="application/xhtml+xml"/>
+    <item id="epi" href="Text/epilogue.xhtml" media-type="application/xhtml+xml"/>
+    <item id="ack" href="Text/ack.xhtml" media-type="application/xhtml+xml"/>
+    <item id="bio" href="Text/from_author.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="nav"/>
+    <itemref idref="c1"/>
+    <itemref idref="c2"/>
+    <itemref idref="c3empty"/>
+    <itemref idref="c3"/>
+    <itemref idref="c4"/>
+    <itemref idref="epi"/>
+    <itemref idref="ack"/>
+    <itemref idref="bio"/>
+  </spine>
+</package>
+""",
+        # Broken NCX: empty labels + mid-book false section that previously
+        # made body_range start at ch3 and drop ch1/ch2.
+        "OEBPS/toc.ncx": b"""<?xml version="1.0"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <head>
+    <meta name="dtb:uid" content="messy-nav-epub-001"/>
+    <meta name="dtb:depth" content="2"/>
+  </head>
+  <docTitle><text>Messy Nav Test Book</text></docTitle>
+  <navMap>
+    <navPoint id="n1" playOrder="1">
+      <navLabel><text></text></navLabel>
+      <content src="Text/ch1.xhtml"/>
+    </navPoint>
+    <navPoint id="n2" playOrder="2">
+      <navLabel><text></text></navLabel>
+      <content src="Text/ch2.xhtml"/>
+    </navPoint>
+    <navPoint id="n3" playOrder="3">
+      <navLabel><text></text></navLabel>
+      <content src="Text/ch3.xhtml"/>
+      <navPoint id="n3b" playOrder="4">
+        <navLabel><text>HOW DO YOU EVEN DO IT?</text></navLabel>
+        <content src="Text/ch3.xhtml#frag"/>
+      </navPoint>
+    </navPoint>
+    <navPoint id="n4" playOrder="5">
+      <navLabel><text></text></navLabel>
+      <content src="Text/ch4.xhtml"/>
+    </navPoint>
+    <navPoint id="n5" playOrder="6">
+      <navLabel><text>****************</text></navLabel>
+      <content src="Text/epilogue.xhtml"/>
+      <navPoint id="n6" playOrder="7">
+        <navLabel><text>Acknowledgements</text></navLabel>
+        <content src="Text/ack.xhtml"/>
+      </navPoint>
+      <navPoint id="n7" playOrder="8">
+        <navLabel><text>From the Author</text></navLabel>
+        <content src="Text/from_author.xhtml"/>
+      </navPoint>
+    </navPoint>
+  </navMap>
+</ncx>
+""",
+        # Good titles; no properties="nav" on the manifest item.
+        "OEBPS/Text/nav.xhtml": b"""<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml">
+  <head><title>Navigation</title></head>
+  <body>
+    <ol>
+      <li><a href="../Text/ch1.xhtml">Back When We</a></li>
+      <li><a href="../Text/ch2.xhtml">Occasional Demons</a></li>
+      <li>
+        <a href="../Text/ch3_title.xhtml">User Friendly</a>
+        <ol>
+          <li><a href="../Text/ch3.xhtml">HOW DO YOU EVEN DO IT?</a></li>
+        </ol>
+      </li>
+      <li><a href="../Text/ch4.xhtml">Dinosaur Day</a></li>
+      <li>
+        <a href="../Text/epilogue.xhtml">I Found my Eighth Note</a>
+        <ol>
+          <li><a href="../Text/ack.xhtml">Acknowledgements</a></li>
+          <li><a href="../Text/from_author.xhtml">From the Author</a></li>
+        </ol>
+      </li>
+    </ol>
+  </body>
+</html>
+""",
+        "OEBPS/Text/ch1.xhtml": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{bodies["ch1"]}</p></body></html>
+""".encode(),
+        "OEBPS/Text/ch2.xhtml": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{bodies["ch2"]}</p></body></html>
+""".encode(),
+        "OEBPS/Text/ch3_title.xhtml": b"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p> </p></body></html>
+""",
+        "OEBPS/Text/ch3.xhtml": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{bodies["ch3"]}</p></body></html>
+""".encode(),
+        "OEBPS/Text/ch4.xhtml": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{bodies["ch4"]}</p></body></html>
+""".encode(),
+        "OEBPS/Text/epilogue.xhtml": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{bodies["epi"]}</p></body></html>
+""".encode(),
+        "OEBPS/Text/ack.xhtml": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Acknowledgements</h1><p>{bodies["ack"]}</p></body></html>
+""".encode(),
+        "OEBPS/Text/from_author.xhtml": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>From the Author</h1><p>{bodies["bio"]}</p></body></html>
+""".encode(),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return path
+
+
+def write_false_section_ncx_only_epub(path: Path) -> Path:
+    """NCX-only EPUB whose only nesting is non-Book (must not truncate body)."""
+    body = " ".join(["word"] * 60)
+    files = {
+        "mimetype": b"application/epub+zip",
+        "META-INF/container.xml": b"""<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf"
+              media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>
+""",
+        "OEBPS/content.opf": b"""<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="uid" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">false-section-001</dc:identifier>
+    <dc:title>False Section Book</dc:title>
+    <dc:creator>Author</dc:creator>
+    <dc:language>en</dc:language>
+  </metadata>
+  <manifest>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="c1" href="ch1.html" media-type="application/xhtml+xml"/>
+    <item id="c2" href="ch2.html" media-type="application/xhtml+xml"/>
+    <item id="c3" href="ch3.html" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine toc="ncx">
+    <itemref idref="c1"/>
+    <itemref idref="c2"/>
+    <itemref idref="c3"/>
+  </spine>
+</package>
+""",
+        "OEBPS/toc.ncx": b"""<?xml version="1.0"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <docTitle><text>False Section Book</text></docTitle>
+  <navMap>
+    <navPoint id="a" playOrder="1">
+      <navLabel><text>Early Chapter</text></navLabel>
+      <content src="ch1.html"/>
+    </navPoint>
+    <navPoint id="b" playOrder="2">
+      <navLabel><text>Parentish</text></navLabel>
+      <content src="ch2.html"/>
+      <navPoint id="b2" playOrder="3">
+        <navLabel><text>Nested Title</text></navLabel>
+        <content src="ch2.html#x"/>
+      </navPoint>
+    </navPoint>
+    <navPoint id="c" playOrder="4">
+      <navLabel><text>Later Chapter</text></navLabel>
+      <content src="ch3.html"/>
+    </navPoint>
+  </navMap>
+</ncx>
+""",
+        "OEBPS/ch1.html": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{body}</p></body></html>
+""".encode(),
+        "OEBPS/ch2.html": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{body}</p></body></html>
+""".encode(),
+        "OEBPS/ch3.html": f"""<?xml version="1.0"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>{body}</p></body></html>
+""".encode(),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return path
+
+
 def write_drm_stub_epub(path: Path) -> Path:
     """EPUB that declares encrypted XHTML content (should be rejected)."""
     files = {
